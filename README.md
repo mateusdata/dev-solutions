@@ -30,6 +30,7 @@
   * [`Lançadores & Atalhos Desktop (PinApp & .desktop)`](#lançadores--atalhos-desktop-pinapp--desktop)
   * [`Controle de Brilho do Monitor (ddcutil)`](#controle-de-brilho-do-monitor-ddcutil)
   * [`mpv — Instância Única, Volume Inicial e Não Fechar no Fim`](#mpv--instância-única-volume-inicial-e-não-fechar-no-fim)
+  * [`Desativar atualizações automáticas e pop-ups do Ubuntu`](#desativar-atualizações-automáticas-e-pop-ups-do-ubuntu)
 
 * **[5. Hardware & Armazenamento](#5-hardware--armazenamento)**
   * [`Montagem Automática de Discos`](#montagem-automática-de-discos)
@@ -399,6 +400,66 @@ rm -f ~/.local/bin/umpv
 rm -f ~/.local/share/applications/mpv.desktop
 update-desktop-database ~/.local/share/applications
 ```
+
+### Desativar atualizações automáticas e pop-ups do Ubuntu
+
+No Ubuntu com systemd, esta configuração desativa as verificações, os downloads e as instalações periódicas do APT, incluindo as atualizações automáticas de segurança. A etapa da sessão gráfica desativa os avisos do `update-notifier` apenas para o usuário que a executar. As atualizações manuais continuam disponíveis com `sudo apt update && sudo apt upgrade`.
+
+**1. Desativar as tarefas automáticas do APT**
+
+Se o APT já estiver instalando atualizações, aguarde a conclusão. Os comandos param os timers e bloqueiam novas ativações dos serviços. O arquivo de configuração desativa a rotina periódica do APT. Se o arquivo já existir com configurações próprias, guarde uma cópia antes de sobrescrevê-lo.
+
+```bash
+sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer &&
+  sudo systemctl mask apt-daily.service apt-daily-upgrade.service &&
+  sudo tee /etc/apt/apt.conf.d/99disable-auto-updates >/dev/null <<'EOF'
+APT::Periodic::Enable "0";
+APT::Periodic::Update-Package-Lists "0";
+APT::Periodic::Unattended-Upgrade "0";
+EOF
+```
+
+Confira se os timers estão desativados e inativos, os serviços estão mascarados e as três opções têm valor `0`.
+
+```bash
+systemctl is-enabled apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service
+systemctl is-active apt-daily.timer apt-daily-upgrade.timer
+apt-config dump | grep -E '^APT::Periodic::(Enable|Update-Package-Lists|Unattended-Upgrade) '
+```
+
+**2. Desativar os avisos do `update-notifier` na sessão gráfica**
+
+Execute em um terminal da sessão gráfica, como o próprio usuário e sem `sudo`. Em instalações sem `update-notifier`, como um Ubuntu Server sem interface gráfica, basta a etapa 1.
+
+```bash
+gsettings set com.ubuntu.update-notifier no-show-notifications true
+```
+
+Se o esquema do GSettings estiver ausente em um desktop que usa o `update-notifier`, pule apenas esse comando. Para impedir que o notificador inicie no próximo login, crie a entrada de autostart do usuário. O caminho padrão é `~/.config/autostart`. Se já houver uma entrada pessoal, guarde uma cópia antes de substituí-la.
+
+```bash
+autostart_dir="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+mkdir -p "$autostart_dir" && cat > "$autostart_dir/update-notifier.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Update Notifier
+Exec=update-notifier
+Hidden=true
+EOF
+```
+
+Por fim, encerre o notificador se ele estiver em execução para o seu usuário. O filtro usa a linha de comando para distinguir `update-notifier` de processos com nomes mais longos que começam da mesma forma.
+
+```bash
+notifier_pattern='^(/usr/bin/)?update-notifier([[:space:]]|$)'
+if pgrep -u "$(id -u)" -f -- "$notifier_pattern" >/dev/null; then
+  pkill -u "$(id -u)" -f -- "$notifier_pattern"
+fi
+```
+
+Confira o valor `true` com `gsettings get com.ubuntu.update-notifier no-show-notifications` quando o esquema estiver disponível e confirme que o arquivo de autostart contém `Hidden=true`.
+
+Referências oficiais: [Ubuntu Server — Automatic updates](https://ubuntu.com/server/docs/how-to/software/automatic-updates/), [systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html), [especificação de autostart do freedesktop.org](https://specifications.freedesktop.org/autostart/latest/) e [manual do pgrep/pkill no Ubuntu](https://manpages.ubuntu.com/manpages/noble/man1/pgrep.1.html).
 
 ---
 
